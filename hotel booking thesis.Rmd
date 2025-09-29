@@ -1,0 +1,1574 @@
+---
+title: "Hotel Booking Thesis"
+author: Martina Serandrei
+output: pdf_document
+---
+
+```{r}
+library(naniar)
+library(plot.matrix)
+library(tidyverse)
+library(class)
+library(corrplot)
+library(ISLR2)
+library(plotly)
+library(MASS)
+library(mvtnorm)
+library(factoextra)
+library(cluster)
+library(ggpubr)
+library(mclust)
+library(rcompanion)
+library(viridis)
+library(viridisLite)
+library(RColorBrewer)
+library(randomForest)
+library(dplyr)
+library(magrittr)
+library(caret)
+library(readr)
+library(httr)
+library(ggthemes)
+library(gridExtra)
+library(stringr)
+library(knitr)
+library(lubridate)
+library(rvest)
+library(matrixStats)
+library(purrr)
+library(glmnet)
+library(forecast)
+```
+
+### **Dataset Detailes**
+
+1.  **hotel** (H1 = Resort Hotel or H2 = City Hotel)
+
+2.  **is_canceled** Value indicating if the booking was canceled (1) or not (0)
+
+3.  **lead_time** Number of days that elapsed between the entering date of the booking into the PMS and the arrival date
+
+4.  **arrival_date_year** Year of arrival date
+
+5.  **arrival_date_month** Month of arrival date
+
+6.  **arrival_date_week_number** Week number of year for arrival date
+
+7.  **arrival_date_day_of_month** Day of arrival date
+
+8.  **stays_in_weekend_nights** Number of weekend nights (Saturday or Sunday) the guest stayed or booked to stay at the hotel
+
+9.  **stays_in_week_nights** Number of week nights (Monday to Friday) the guest stayed or booked to stay at the hotel
+
+10. **adults** Number of adults
+
+11. **children** Number of children
+
+12. **babies** Number of babies
+
+13. **meal** Type of meal booked. Categories are presented in standard hospitality meal packages: Undefined/SC – no meal
+
+14. **country** Country of origin. Categories are represented in the ISO 3155–3:2013 format
+
+15. **market_segment** Market segment designation. In categories, the term “TA” means “Travel Agents” and “TO” means “Tour Operators”
+
+16. **distribution_channel** Booking distribution channel. The term “TA” means “Travel Agents” and “TO” means “Tour Operators”
+
+17. **is_repeated_guest** Value indicating if the booking name was from a repeated guest (1) or not (0)
+
+18. **previous_cancellations** Number of previous bookings that were cancelled by the customer prior to the current booking
+
+19. **previous_bookings_not_canceled** Number of previous bookings not cancelled by the customer prior to the current booking
+
+20. **reserved_room_type** Code of room type reserved. Code is presented instead of designation for anonymity reasons.
+
+21. **assigned_room_type** Code for the type of room assigned to the booking.Code is presented instead of designation for anonymity reasons.
+
+22. **booking_changes** Number of changes made to the booking from the moment the booking was entered on the PMS until the moment of check-in or out
+
+23. **deposit_type** Indication on if the customer made a deposit to guarantee the booking. This variable can assume three categories: No
+
+24. **agent** ID of the travel agency that made the booking
+
+25. **company** ID of the company that made the booking or responsible for paying the booking.
+
+26. **days_in_waiting_list** Number of days the booking was in the waiting list before it was confirmed to the customer
+
+27. **customer_type** Type of booking, assuming one of four categories:Transient - Transient-Party - Contract - Group
+
+28. **adr** Average Daily Rate as defined by dividing the sum of all lodging transactions by the total number of staying nights. It measures the [average rental revenue earned for an occupied room per day]{.underline}.
+
+29. **required_car_parking_spaces** Number of car parking spaces required by the customer
+
+30. **total_of_special_requests** Number of special requests made by the customer (e.g. twin bed or high floor)
+
+31. **reservation_status** Reservation last status, assuming one of three categories: Canceled – booking was canceled by the customer; Check-Out
+
+32. **reservation_status_date** Date at which the last status was set. This variable can be used in conjunction with the reservation_status.
+
+```{r}
+#DATA IMPORT
+
+setwd("/Users/martinaserandrei/Desktop/tesi/")
+
+hotel_data = read.csv("hotel_bookings.csv",
+                      header = T,
+                      sep = ",",
+                      stringsAsFactors = T)
+
+#STARTING ANALYSIS
+
+summary(hotel_data)
+print(hotel_data)
+
+```
+
+------------------------------------------------------------------------
+
+# EDA
+
+Create a dummy variable which is 0 if the data pertains to "City hotel", 1 for "Resort hotel".
+
+```{r}
+# Create a new dummy variable
+hotel_data$hotel <- ifelse(hotel_data$hotel == "Resort Hotel", '1', '0')
+hotel_data$hotel <- as.factor(hotel_data$hotel)
+# Print the dataset with the new dummy variable
+summary(hotel_data)
+```
+
+we can see that in the variable "company" the majority are NULL values but also for the variable "agent" there are a significant amount of NULL VALUES. #agent: ID of the travel agency that made the booking
+
+company: ID of the company/entity that made the booking or responsible for paying the booking.
+
+maybe they can be excluded as non-significant for the analysis
+
+```{r}
+hotel_data = subset(hotel_data, select = -c(agent,company) ) #eliminate the 2 variables
+
+```
+
+Now look for missing values in the dataset and decide whether dropping the rows containing them. Checking also for duplicates
+
+```{r}
+
+# Check for missing values in the entire dataframe
+count <- sum(is.na(hotel_data))
+print(count)
+
+
+#looking back at the summary we see that they are in the children's column
+hotel_data$children[is.na(hotel_data$children)] <- 0
+summary(hotel_data$children)
+anyDuplicated(hotel_data) #check for duplicates
+
+hotel_data = hotel_data[!duplicated(hotel_data),] #remove the duplicates
+
+anyDuplicated(hotel_data) #check for duplicates again
+
+```
+
+Looking at the summary, we can see that there are some variables that are not in the right format so we convert them.
+
+```{r}
+# Convert numerical variables in categorical
+hotel_data$arrival_date_year <- as.factor(hotel_data$arrival_date_year)
+hotel_data$arrival_date_month <- as.factor(hotel_data$arrival_date_month)
+hotel_data$arrival_date_day_of_month <- as.factor(hotel_data$arrival_date_day_of_month)
+hotel_data$is_canceled <- as.factor(hotel_data$is_canceled)
+hotel_data$is_repeated_guest <- as.factor(hotel_data$is_repeated_guest)
+
+
+```
+
+Moreover we do some feature engineering regarding the children and babies variables because they could be unified in one single column, and also add a column with the sum of kids and adults to have a total number of guests
+
+```{r}
+# Define a vector of month names
+month_names <- c("January", "February", "March", "April", "May", "June",
+                 "July", "August", "September", "October", "November", "December")
+
+# Find the month numbers for each month name in the dataset
+hotel_data$arrival_month_num <- match(hotel_data$arrival_date_month, month_names)
+
+```
+
+check how many countries
+
+```{r}
+unique(hotel_data$country)
+
+```
+
+```{r}
+# Concatenate date components to create a date string
+date_string <- paste(hotel_data$arrival_date_year, 
+                     hotel_data$arrival_month_num, 
+                     hotel_data$arrival_date_day_of_month, 
+                     sep = "-")
+
+# Convert date string to Date object
+hotel_data$arrival_date <- as.Date(date_string)
+
+#reservation_status_date is wrongly formatted 
+hotel_data$reservation_status_date <- as.Date(hotel_data$reservation_status_date, format = "%Y-%m-%d")
+
+# Print the first few rows to verify
+hotel_data
+```
+
+now we can eliminate the singular columns of year, month and day
+
+```{r}
+#hotel_data = subset(hotel_data, select = -c(arrival_date_year,arrival_date_month, arrival_date_day_of_month, arrival_date_week_number, arrival_month_num ) )
+```
+
+```{r}
+anyDuplicated(hotel_data)
+```
+
+```{r}
+#unify children and babies variables
+hotel_data
+hotel_data$kids = hotel_data$children + hotel_data$babies
+
+
+
+# Combine total numbers by adding kids and adults
+hotel_data$total_guests <- hotel_data$kids + hotel_data$adults
+
+
+hotel_data = hotel_data[hotel_data$adults != 0, ]
+
+hotel_data$total_stays <- hotel_data$stays_in_week_nights + hotel_data$stays_in_weekend_nights
+```
+
+The column 'adults' has a maximum of 55 and a minimum of 0 people. The minimum is especially interesting because it would assume that there are hotel reservations for 0 adults, which is not possible since there must be a minimum of 1 adult per reservation (obviously children cannot book hotel rooms). Therefore, I will eliminate rows where the number of adults equals 0.
+
+```{r}
+hotel_data2 = subset(hotel_data, select = -c(children, babies) )
+
+```
+
+```{r}
+hotel_data
+sum(duplicated(hotel_data2))
+#remove duplicate rows across entire data frame
+hotel_data2 <- hotel_data2[!duplicated(hotel_data2), ]
+```
+
+```{r}
+# Create a dummy variable
+hotel_data2$reserved_room_type <- as.character(hotel_data2$reserved_room_type)
+hotel_data2$assigned_room_type <- as.character(hotel_data2$assigned_room_type)
+hotel_data2$same_room_type <- ifelse(hotel_data2$reserved_room_type == hotel_data2$assigned_room_type, '1', '0')
+
+hotel_data2$same_room_type <- as.factor(hotel_data2$same_room_type)
+summary(hotel_data2)
+
+```
+
+------------------------------------------------------------------------
+
+## **Data visualization**
+
+```{r}
+features <- c('lead_time', 'stays_in_weekend_nights', 'stays_in_week_nights', 'adults','kids', 'previous_cancellations', 'previous_bookings_not_canceled', 'booking_changes', 'adr', 'days_in_waiting_list')
+
+n <- 1
+par(mfrow = c(15, 2), mar = c(4, 4, 2, 1), oma = c(0, 0, 2, 0)) # Adjusting layout and margins
+
+for (feature in features) {
+  # Boxplot
+  boxplot <- ggplot(hotel_data2, aes(x = factor(1), y = hotel_data2[[feature]])) +
+    geom_boxplot(fill = '#f7b267', color = 'black') +
+    labs(x = NULL, y = NULL) +
+    ggtitle(paste0(feature, ' boxplot')) +
+    theme_minimal() +
+    theme(plot.title = element_text(size = 14))
+  
+  # Plotting
+  print(boxplot)
+  
+  n <- n + 1
+}
+```
+
+```{r warning=FALSE}
+
+features <- c('lead_time', 'total_stays', 'total_guests', 'previous_cancellations', 'previous_bookings_not_canceled', 'booking_changes', 'adr', 'days_in_waiting_list')
+
+# Adjust layout and margins for multiple plots
+par(mfrow = c(15, 2), mar = c(4, 4, 2, 1), oma = c(0, 0, 2, 0))
+
+# Loop through each feature and create a boxplot based on the 'is_canceled' variable
+for (feature in features) {
+  boxplot <- ggplot(hotel_data2, aes(x = factor(is_canceled), y = hotel_data2[[feature]])) +
+    geom_boxplot(aes(fill = factor(is_canceled)), color = 'black') +
+    scale_fill_manual(values = c('#f7b267', '#84a9ac'), labels = c('Not Canceled', 'Canceled')) +
+    labs(x = 'Is Canceled', y = feature) +
+    ggtitle(paste0(feature, ' by Is Canceled')) +
+    theme_minimal() +
+    theme(plot.title = element_text(size = 14))
+  
+  # Plotting
+  print(boxplot)
+}
+```
+
+```{r warning=FALSE}
+
+# Creating a stripplot to visualize differences in data distribution between hotels
+n <- 1
+par(mfrow = c(4, 3), mar = c(4, 4, 2, 1), oma = c(0, 0, 2, 0)) # Adjusting layout and margins
+
+for (feature in features) {
+  stripplot <- ggplot(hotel_data2, aes(x = is_canceled, y = hotel_data2[[feature]], color = is_canceled)) +
+    geom_jitter(width = 0.2, height = 0) +
+    labs(x = NULL, y = NULL) +
+    ggtitle(paste0(feature, ' strip plot')) +
+    theme_minimal() +
+    theme(plot.title = element_text(size = 14))
+  
+  print(stripplot)
+  
+  n <- n + 1
+}
+
+```
+
+We can draw some interesting ideas from this:
+
+In the **lead_time** column the data start to become more dispersed starting at the 400 value, approximately.
+
+The **stays_in_weekend_nights** and **stays_in_week_nights** columns show higher outliers for the resort than for the city hotel, although both hotels start to show more dispersed data at 6 and 10 days, for each column.
+
+In the case of the **number of adults** per reservation, it is clear that the outliers are only for the resort, as the distribution for the city hotel is not very dispersed. Therefore, it could be true that the resort we are studying has villas or offers services to large groups of guests, which would explain why there are reservations for a large number of adults. However, we still do not know what type of rooms the hotel has (as they are classified with letters to anonymize the data) so we cannot reach a conclusion on this basis. The only thing we can state is that the data are concentrated, for both hotels, between values 1 and 4, being unusual any reservation that exceeds this number.
+
+In the **kids** columns we can see three data points with very high values, enough to think that it could be an error when entering the booking data. (**to be controlled**)
+
+The **booking_changes** variable has a similar distribution for both hotels, seeing that it is extremely unusual for a booking to make more than 5 changes.
+
+As I said before, the **adr** (Average Daily Rate) variable has an outlier with a particularly high value for the city hotel. Since this could be an error, [it would be better to remove it.]{.underline}
+
+The **days_in_waiting_list** column refers to the number of days that elapsed from the time the reservation was made until it was confirmed to the client. According to the strip plot, the data is very sparse, being unusual for a reservation to have a waiting period of more than 1 day, practically.
+
+Finally, in the **previous_cancellations** and **previous_bookings_not_canceled** columns we can see the number of reservations, previous to the current one, that were or were not canceled by the client. According to the graph, we can see that these variables reach very high values. For example, in the resort, there are records in which the customer made more than 20 cancellations prior to the current booking.
+
+At first it seems an illogical value. Exploring the dataset, we can find that most of these reservations were made by companies. Each time the same company rebooks, one of the two variables increases (depending, of course, on whether the previous booking was cancelled or not). Therefore, the high value of these variables could be explained by the presence of companies that regularly use these hotels to accommodate their employees.
+
+However, it is also observed that there are bookings made by individuals where these variables reach high values. We can see this, for example, if we calculate the percentage of bookings made by companies and individuals, where the previous_bookings_not_canceled column has a value greater than 10 for the Resort.
+
+```{r}
+kids_outlier = which(hotel_data2$kids >= 8)
+
+for (i in kids_outlier) {
+  print(hotel_data2[i,])
+}
+
+```
+
+There are 3 rows containing probable outliers for kids where the number of kids goes from 8 to 10 but the number of adults is 1 or 2, so it's very probable that there is an error in the registration of the data. Therefore this data can be cancelled.
+
+```{r}
+hotel_data <- hotel_data[-c(kids_outlier),]
+```
+
+we proceed to eliminate also the outlier of average daily rate
+
+```{r}
+#as we can see from the strip plot there is an outlier with a value adr=5400
+# Drop row with extreme outlier in adr column
+hotel_data2 <- hotel_data2[hotel_data2$adr != 5400,]
+```
+
+```{r}
+features <- c('lead_time', 'total_stays', 'total_guests', 'previous_cancellations', 'previous_bookings_not_canceled', 'booking_changes', 'adr', 'days_in_waiting_list')
+
+# Adjust layout and margins for multiple plots
+par(mfrow = c(15, 2), mar = c(4, 4, 2, 1), oma = c(0, 0, 2, 0))
+
+# Loop through each feature and create a boxplot based on the 'is_canceled' variable
+for (feature in features) {
+  boxplot <- ggplot(hotel_data2, aes(x = factor(is_canceled), y = hotel_data2[[feature]])) +
+    geom_boxplot(aes(fill = factor(is_canceled)), color = 'black') +
+    scale_fill_manual(values = c('#f7b267', '#84a9ac'), labels = c('Not Canceled', 'Canceled')) +
+    labs(x = 'Is Canceled', y = feature) +
+    ggtitle(paste0(feature, ' by Is Canceled')) +
+    theme_minimal() +
+    theme(plot.title = element_text(size = 14))
+  
+  # Plotting
+  print(boxplot)
+}
+```
+
+```{r}
+# Specify colors for the pie chart
+cols <- c('blue', 'yellow')
+
+# Calculate the value counts for the "Canceled" column
+canceled_counts <- table(hotel_data2$is_canceled)
+perc = round(100 * canceled_counts / sum(canceled_counts), 1)
+print(perc)
+# Create the pie chart
+pie(canceled_counts, 
+    labels = c('not canceled', 'canceled'),
+    col = cols, 
+    main = "Cancellation Distribution",
+    clockwise= TRUE)
+
+
+# Add percentage labels
+legend(x = 0.75, y = 1.1,
+       legend = paste(c('not canceled', 'canceled'), "(", round(100 * canceled_counts / sum(canceled_counts), 1), "%)"), 
+       fill = cols,
+       title = "Canceled")
+
+```
+
+```{r}
+library(grid)
+library(gridExtra)
+
+# Define the colors for the pie chart
+cols <- c('blue', 'yellow')
+
+# Separate data for each hotel
+city_hotel_data <- hotel_data2 %>% filter(hotel == "0")
+resort_hotel_data <- hotel_data2 %>% filter(hotel == "1")
+
+# Calculate the value counts and percentages for each hotel type
+city_canceled_counts <- table(city_hotel_data$is_canceled)
+city_perc <- round(100 * city_canceled_counts / sum(city_canceled_counts), 1)
+
+resort_canceled_counts <- table(resort_hotel_data$is_canceled)
+resort_perc <- round(100 * resort_canceled_counts / sum(resort_canceled_counts), 1)
+
+# Create pie charts
+pie_chart_city <- function() {
+  pie(city_canceled_counts, 
+      labels = paste(c('not canceled', 'canceled'), "(", city_perc, "%)", sep = ""),
+      col = cols, 
+      main = "City Hotel Cancellation Distribution",
+      clockwise = TRUE)
+}
+
+pie_chart_resort <- function() {
+  pie(resort_canceled_counts, 
+      labels = paste(c('not canceled', 'canceled'), "(", resort_perc, "%)", sep = ""),
+      col = cols, 
+      main = "Resort Hotel Cancellation Distribution",
+      clockwise = TRUE)
+}
+
+# Create a viewport for each pie chart and arrange them
+grid.newpage()
+
+pushViewport(viewport(layout = grid.layout(1, 2)))
+
+print(pie_chart_city(), vp = viewport(layout.pos.row = 1, layout.pos.col = 1))
+print(pie_chart_resort(), vp = viewport(layout.pos.row = 1, layout.pos.col = 2))
+
+
+```
+
+\
+\
+we can now check the arrivals per year and month to identify the different seasonalities.
+
+```{r}
+# Set the size of the plot
+options(repr.plot.width=15, repr.plot.height=8)
+
+# Create a plot for arrivals per year in both hotels
+plot1 <- ggplot(hotel_data2, aes(x = arrival_date_year, fill = hotel)) +
+  geom_bar(position = "dodge") +
+  scale_fill_manual(values = c("0" = "#F8766D", "1" = "#00BFC4"), labels = c("City Hotel", "Resort Hotel")) +
+  labs(title = "Arrivals per Year in Both Hotels", x = "Arriving Year", y = "No. Arrivals", fill = "Hotel") +
+  theme(plot.title = element_text(face = "bold", size = 20))
+
+# Convert arrival_date_month to factor with ordered levels
+hotel_data2$arrival_date_month <- factor(hotel_data2$arrival_date_month, 
+                                         levels = month.name, ordered = TRUE)
+
+# Create a plot for arrivals per month with fill by Hotel
+plot2 <- ggplot(hotel_data2, aes(x = arrival_date_month, fill = hotel)) +
+  geom_bar() +
+  scale_fill_manual(values = c("0" = "#F8766D", "1" = "#00BFC4"), labels = c("City Hotel", "Resort Hotel")) +
+  labs(title = "Arrivals per Month", x = "Arriving Month", y = "No. Arrivals", fill = "Hotel") +
+  theme(plot.title = element_text(face = "bold", size = 20),
+        axis.text.x = element_text(angle = 45, hjust = 1))
+
+# Print the plots
+print(plot1)
+print(plot2)
+```
+
+-   We can see most of the bookings were in the year 2016 and bookings were doing in City hotel
+
+-   Most bookings were done in the month of May,June, July, August
+
+scrivere aumento percentuale degli arrivi
+
+```{r}
+library(ggplot2)
+library(dplyr)
+
+# Combine 'arrival_date_year' and 'arrival_date_month' into a single 'yearmonth' column
+hotel_data2 <- hotel_data2 %>%
+  mutate(yearmonth = as.Date(paste(arrival_date_year, arrival_date_month, "01", sep = "-"), format = "%Y-%B-%d"))
+
+# Calculate the monthly counts of arrivals
+monthly_counts <- hotel_data2 %>%
+  group_by(yearmonth) %>%
+  summarise(count = n(), .groups = 'drop')
+
+# Calculate the percentage change in arrivals for each month compared to the previous month
+monthly_counts <- monthly_counts %>%
+  arrange(yearmonth) %>%
+  mutate(percentage_change = (count - lag(count)) / lag(count) * 100)
+
+# Plot percentage change in arrivals per month
+plot <- ggplot(monthly_counts, aes(x = yearmonth, y = percentage_change)) +
+  geom_line(size = 1, color = "blue") +
+  geom_point(size = 2, color = "red") +
+  labs(title = "Percentage Change in Arrivals per Month", x = "Month-Year", y = "Percentage Change") +
+  theme(plot.title = element_text(face = "bold", size = 20),
+        axis.text.x = element_text(angle = 45, hjust = 1))
+
+# Print the plot
+print(plot)
+
+```
+
+Now repeat the visualization for cancellations
+
+```{r}
+# Filter the data for canceled bookings
+canceled_data <- hotel_data2 %>% filter(is_canceled == 1)
+
+# Convert 'hotel' column to factor with descriptive labels
+canceled_data$hotel <- factor(canceled_data$hotel, levels = c("0", "1"), labels = c("City Hotel", "Resort Hotel"))
+# Create a plot for cancellations per year in both hotels
+plot1 <- ggplot(canceled_data, aes(x = arrival_date_year, fill = hotel)) +
+  geom_bar(position = "dodge") +
+  labs(title = "Cancellations per Year in Both Hotels", x = "Arriving Year", y = "No. Cancellations", fill = "Hotel") +
+  theme(plot.title = element_text(face = "bold", size = 20))
+
+# Convert arrival_date_month to factor with ordered levels
+canceled_data$arrival_date_month <- factor(canceled_data$arrival_date_month, 
+                                           levels = month.name, ordered = TRUE)
+
+# Create a plot for cancellations per month with fill by Hotel
+plot2 <- ggplot(canceled_data, aes(x = arrival_date_month, fill = hotel)) +
+  geom_bar() +
+  labs(title = "Cancellations per Month", x = "Arriving Month", y = "No. Cancellations", fill = "Hotel") +
+  theme(plot.title = element_text(face = "bold", size = 20),
+        axis.text.x = element_text(angle = 45, hjust = 1))
+
+# Print the plots
+print(plot1)
+print(plot2)
+```
+
+```{r}
+# Combine 'arrival_date_year' and 'arrival_date_month' into a single 'yearmonth' column
+canceled_data <- canceled_data %>%
+  mutate(yearmonth = as.Date(paste(arrival_date_year, arrival_date_month, "01", sep = "-"), format = "%Y-%B-%d"))
+
+# Calculate the monthly counts of cancellations
+monthly_counts <- canceled_data %>%
+  group_by(yearmonth) %>%
+  summarise(count = n(), .groups = 'drop')
+
+# Calculate the percentage change in cancellations for each month compared to the previous month
+monthly_counts <- monthly_counts %>%
+  arrange(yearmonth) %>%
+  mutate(percentage_change = (count - lag(count)) / lag(count) * 100)
+
+# Plot percentage change in cancellations per month
+plot <- ggplot(monthly_counts, aes(x = yearmonth, y = percentage_change)) +
+  geom_line(size = 1, color = "blue") +
+  geom_point(size = 2, color = "red") +
+  labs(title = "Percentage Change in Cancellations per Month", x = "Month-Year", y = "Percentage Change") +
+  theme(plot.title = element_text(face = "bold", size = 20),
+        axis.text.x = element_text(angle = 45, hjust = 1))
+
+# Print the plot
+print(plot)
+```
+
+------------------------------------------------------------------------
+
+**Correlation plot**
+
+```{r}
+library(ggcorrplot)
+library(corrplot)
+
+# Assuming 'hotel_data2' is your data frame and it has numeric columns to correlate
+
+# Select only numeric columns for the correlation matrix
+numeric_data <- hotel_data2 %>% select_if(is.numeric)
+
+# Generate the correlation matrix
+cor_matrix <- cor(numeric_data, use = "complete.obs")
+
+# Plot the correlation matrix with corrplot
+corrplot(cor_matrix, 
+         method = "color", 
+         type = "lower", 
+         tl.col = "black", 
+         tl.srt = 45, # Rotate the text labels
+         tl.cex = 0.7, # Adjust text label size
+         addCoef.col = "black", # Add correlation coefficient values
+         number.cex = 0.7, # Adjust the size of the coefficient text
+         col = colorRampPalette(c("blue", "white", "red"))(200)) # Color palette
+```
+
+```{r}
+#Set the size of the plot
+options(repr.plot.width=12, repr.plot.height=6)
+# Create the countplot with colors representing cancellation statuses
+ggplot(hotel_data2, aes(x = hotel, fill = is_canceled)) +
+  geom_bar(position = "dodge") +
+  labs(title = "Cancelation rates in City hotel and Resort hotel", x = "Hotel", y = "Count") +
+  theme(plot.title = element_text(face = "bold", size = 20))  # Set custom colors
+
+```
+
+The above figure shows the absolute amount of the canceled order of the city hotel and the resort hotel. The big difference does not tell us much information, since the city hotel has overall much more orders. Only the cancellation rate matters.
+
+```{r}
+# Aggregate data to calculate average ADR for each month and hotel type
+hotel_data3 <- hotel_data2
+hotel_data3$is_canceled <- as.numeric(as.character(hotel_data2$is_canceled))
+summary(hotel_data2)
+aggregate_data <- aggregate(is_canceled ~ arrival_date_month + hotel, data = hotel_data3, FUN = sum)
+
+# Set up plot area
+plot(1, type = "n", xlim = c(1, 12), ylim = range(aggregate_data$is_canceled),
+     xlab = "ArrivingMonth", ylab = "Cancellations", main = "Cancellations by Month and Hotel Type")
+
+# Loop through unique hotel types in the dataset
+for (hotel_type in unique(aggregate_data$hotel)) {
+  
+  # Subset data for the current hotel type
+  hotel_subset <- subset(aggregate_data, hotel == hotel_type)
+  
+  # Plot line for the current hotel type
+  lines(hotel_subset$arrival_date_month, hotel_subset$is_canceled, 
+        type = "l", pch = 19,
+        col = ifelse(hotel_type == 0, "red", "blue")) # Customize colors as needed
+}
+
+# Add legend
+legend("topright", legend = c('City Hotel', 'Resort Hotel'), col = c("red", "blue"), pch = 19,
+       title = "Hotel Type", cex = 0.8)
+```
+
+Bookings made a few days before the arrival date are rarely canceled, whereas bookings made over one year in advance are canceled very often.
+
+```{r}
+# Get the frequencies of each country from all reservations
+country_freq_all <- table(hotel_data2$country)
+
+# Calculate percentages for each country
+country_percent_all <- prop.table(country_freq_all) * 100
+
+# Combine country frequencies and percentages into a data frame
+country_table_all <- data.frame(Country = names(country_freq_all),
+                                Frequency = as.numeric(country_freq_all),
+                                Percentage = round(country_percent_all, 2))
+
+# Sort the data frame by frequency in descending order
+country_table_all <- country_table_all[order(-country_table_all$Frequency), ]
+
+# Select the top 5 countries
+top_5_countries_all <- head(country_table_all, 6)
+
+# Set up the plot
+pie(top_5_countries_all$Frequency, 
+    main = "Top 5 Countries from Which Reservations Are Made", 
+    labels = paste(top_5_countries_all$Country, " (", top_5_countries_all$Percentage.Freq, "%)", sep = ""), 
+    col = rainbow(length(top_5_countries_all$Frequency)),  # Set custom colors
+    cex = 0.8)  # Adjust label size
+
+# Add legend with percentages
+legend("topright", 
+       legend = paste(top_5_countries_all$Country, " (", top_5_countries_all$Percentage.Freq, "%)", sep = ""), 
+       fill = rainbow(length(top_5_countries_all$Frequency)), 
+       cex = 0.8, 
+       title = "Country")
+```
+
+```{r}
+# Subset the data for canceled reservations
+cancelled_data <- subset(hotel_data2, is_canceled == 1)
+
+# Get the frequencies of each country
+country_freq <- table(cancelled_data$country)
+
+# Calculate percentages for each country
+country_percent <- prop.table(country_freq) * 100
+
+# Combine country frequencies and percentages into a data frame
+country_table <- data.frame(Country = names(country_freq),
+                            Frequency = as.numeric(country_freq),
+                            Percentage = round(country_percent, 2))
+
+# Sort the data frame by frequency in descending order
+country_table <- country_table[order(-country_table$Frequency), ]
+
+# Select the top 5 countries
+top_5_countries <- head(country_table, 6)
+
+# Set up the plot
+pie(top_5_countries$Frequency, 
+    main = "Top 5 countries with reservation canceled", 
+    labels = paste(top_5_countries$Country, " (", top_5_countries$Percentage.Freq, "%)", sep = ""), 
+    col = rainbow(length(top_5_countries$Frequency)),  # Set custom colors
+    cex = 0.8)  # Adjust label size
+
+# Add legend with percentages
+legend("topright", 
+       legend = paste(top_5_countries$Country, " (", top_5_countries$Percentage.Freq, "%)", sep = ""), 
+       fill = rainbow(length(top_5_countries$Frequency)), 
+       cex = 0.8, 
+       title = "Country")
+```
+
+```{r}
+# Aggregate the data by arrival date and calculate the total number of guests
+guests_per_day <- aggregate(total_guests ~ arrival_date, data = hotel_data2, sum)
+# Set up the plot
+plot(guests_per_day$arrival_date, guests_per_day$total_guests,
+     type = "l",  # Specify line plot
+     xlab = "Arrival Date", ylab = "Number of Guests",  # Set axis labels
+     main = "Number of Guests per Day")  # Set main title
+```
+
+riprovare con ggplot
+
+```{r}
+# Calcola il numero di ospiti per ogni giorno e per ogni anno
+guests_by_day <- aggregate(hotel_data2$total_guests, by = list(hotel_data2$arrival_date, hotel_data2$arrival_date_year), FUN = sum)
+# Rinomina le colonne
+colnames(guests_by_day) <- c("Date", "Year", "Guests")
+print(guests_by_day)
+```
+
+# Transformation into a regression problem
+
+```{r}
+hotel_data2$market_segment <- droplevels(hotel_data2$market_segment)
+
+summary(hotel_data2$market_segment)
+```
+
+```{r warning=FALSE}
+library(vcd)
+
+# Identify categorical variables (factors)
+categorical_vars <- names(Filter(is.factor, hotel_data2))
+
+# Perform Chi-Square tests
+chi_square_results <- lapply(categorical_vars, function(var) {
+  if (var != "is_canceled") {
+    chisq_test <- chisq.test(table(hotel_data2[[var]], hotel_data2$is_canceled))
+    return(data.frame(Variable = var, P_Value = chisq_test$p.value, Chi_Square_Statistic = chisq_test$statistic))
+  }
+})
+
+# Remove NULL results (for the 'is_canceled' variable itself)
+chi_square_results <- do.call(rbind, chi_square_results)
+print(chi_square_results)
+
+# Calculate Cramér's V
+cramers_v_results <- lapply(categorical_vars, function(var) {
+  if (var != "is_canceled") {
+    cramers_v <- assocstats(table(hotel_data2[[var]], hotel_data2$is_canceled))$cramer
+    return(data.frame(Variable = var, Cramers_V = cramers_v))
+  }
+})
+
+# Remove NULL results (for the 'is_canceled' variable itself)
+cramers_v_results <- do.call(rbind, cramers_v_results)
+print(cramers_v_results)
+
+# Merge both results
+results <- merge(chi_square_results, cramers_v_results, by = "Variable")
+print(results)
+```
+
+Based on the analysis, several categorical variables show significant associations with the `is_canceled` variable, as indicated by their very low p-values (all below 0.05, many approaching 0). The strongest associations are observed with `reservation_status` (Cramér's V = 1.0000), indicating a direct relationship with cancellations. Other notable variables include `market segment` (Cramér's V = 0.2213, p-value = 0.00), `same_room_type` (Cramér's V = 0.2132, p-value = 0.00), `country` (Cramér's V = 0.1980, p-value = 0.00), `deposit_type` (Cramér's V = 0.1653, p-value = 0.00), `distribution_channel` (Cramér's V = 0.1522, p-value = 0.00), and `customer_type` (Cramér's V = 0.1277, p-value = 3.85e-307). These findings suggest that factors such as room type consistency, guest origin, deposit conditions, booking methods, and customer type significantly influence cancellation rates. These variables should be the focus for further analysis and predictive modeling efforts related to booking cancellations.
+
+However we don't take into consideration reservation status not to incur in overfitting when modeling.
+
+**So now we are going to create a dataset with these variable encoded as dummy variables, in order to be able to aggregate the dataset to create a timeseries.**
+
+```{r}
+
+dummy_var <- data.frame(
+  market_segment = hotel_data2$market_segment,
+  deposit_type = hotel_data2$deposit_type,
+  distribution_channel = hotel_data2$distribution_channel,
+  customer_type = hotel_data2$customer_type
+)
+
+# Encode categorical variables as dummy variables
+dummy <- dummyVars("~.", sep= "_", data = dummy_var)
+
+# Transform the data using the dummy variables
+df_encoded <- data.frame(predict(dummy, newdata = dummy_var))
+
+columns=colnames(df_encoded)
+# Display the encoded data frame
+for (col in columns) {
+  df_encoded[[col]] <- as.factor(df_encoded[[col]])
+}
+summary(df_encoded)
+
+```
+
+```{r}
+size_sum(hotel_data2)
+"/n"
+size_sum(df_encoded)
+```
+
+```{r}
+summary(hotel_data2$is_canceled)
+```
+
+------------------------------------------------------------------------
+
+```{r}
+#count n.bookings per day
+
+hotel_data2$bookings_per_day <- 1
+
+hotel_data2$bookings_per_day <- as.factor(hotel_data2$bookings_per_day)
+```
+
+```{r}
+
+# Create a new dataframe with the column reordered
+lag_data <- subset(hotel_data2, select = c(arrival_date, is_canceled, hotel, total_guests, booking_changes, is_repeated_guest, same_room_type, required_car_parking_spaces, total_of_special_requests, total_stays, lead_time, adr, bookings_per_day))
+
+lag_data = cbind(lag_data, df_encoded)
+
+
+#("market_segment_Aviation", "market_segment_Complementary", "market_segment_Corporate", "market_segment_Direct", "market_segment_Groups", "market_segment_Offline.TA.TO", "market_segment_Online.TA", "deposit_type_No.Deposit", "deposit_type_Non.Refund", "deposit_type_Refundable", "distribution_channel_Corporate", "distribution_channel_Direct", "distribution_channel_GDS", "distribution_channel_TA.TO", "distribution_channel_Undefined", "customer_type_Contract", "customer_type_Group", "customer_type_Transient", "customer_type_Transient.Party")
+
+summary(lag_data)
+```
+
+```{r}
+# Transform variables from factor to integers so that we can aggregate
+for (col in colnames(lag_data)){
+  if (is.factor(lag_data[[col]]) == TRUE){
+    lag_data[[col]] <- as.integer(as.character(lag_data[[col]]))
+  }
+}
+
+lag_data
+
+```
+
+```{r}
+sum_var <- c('is_canceled', 'hotel', 'total_guests', 'is_repeated_guest', 'same_room_type', 'bookings_per_day', 'market_segment_Aviation', 'market_segment_Complementary', 'market_segment_Corporate', 'market_segment_Direct', 'market_segment_Groups', 'market_segment_Offline.TA.TO', 'market_segment_Online.TA', 'deposit_type_No.Deposit', 'deposit_type_Non.Refund', 'deposit_type_Refundable', 'distribution_channel_Corporate', 'distribution_channel_Direct', 'distribution_channel_GDS', 'distribution_channel_TA.TO', 'distribution_channel_Undefined', 'customer_type_Contract', 'customer_type_Group', 'customer_type_Transient', 'customer_type_Transient.Party')
+agg_data1 <- lag_data %>%
+  group_by(arrival_date) %>%
+  summarize(
+    booking_changes = mean(booking_changes, na.rm = TRUE),
+    required_car_parking_spaces = mean(required_car_parking_spaces, na.rm = TRUE),
+    total_of_special_requests = mean(total_of_special_requests, na.rm = TRUE),
+    total_stays = mean(total_stays, na.rm = TRUE),
+    lead_time = mean(lead_time, na.rm = TRUE),
+    adr = mean(adr, na.rm = TRUE))
+
+agg_data1
+```
+
+```{r}
+
+# Aggregate the dataset to sum only specific variables by date
+sum_var <- subset(lag_data, select = -c(booking_changes, required_car_parking_spaces, total_of_special_requests, total_stays, lead_time, adr))
+
+agg_data2 <- aggregate(. ~ arrival_date, data = sum_var, FUN = sum)
+
+agg_data2
+
+```
+
+```{r}
+agg_data = merge(agg_data1, agg_data2)
+agg_data
+
+```
+
+We want to perform some feature engineering because what we want to predict is the cancellation rate, so we are going to compute the rate between almost all the variables and the number of observation per day (bookings_per_day).
+
+```{r}
+library(dplyr)
+
+to_rate <- c('is_canceled', 'hotel', 'is_repeated_guest', 'same_room_type', 'market_segment_Aviation', 'market_segment_Complementary', 'market_segment_Corporate', 'market_segment_Direct', 'market_segment_Groups', 'market_segment_Offline.TA.TO', 'market_segment_Online.TA', 'deposit_type_No.Deposit', 'deposit_type_Non.Refund', 'deposit_type_Refundable', 'distribution_channel_Corporate', 'distribution_channel_Direct', 'distribution_channel_GDS', 'distribution_channel_TA.TO', 'distribution_channel_Undefined', 'customer_type_Contract', 'customer_type_Group', 'customer_type_Transient', 'customer_type_Transient.Party')
+
+# Compute the rate for each variable
+for (var in to_rate) {
+  rate_var <- paste0(var, "_rate")
+  agg_data[[rate_var]] <- agg_data[[var]] / agg_data$bookings_per_day
+}
+
+# Drop the original variables in to_rate using base R subsetting
+lag_data1 <- agg_data[, !(names(agg_data) %in% to_rate)]
+
+# View the updated dataframe
+head(lag_data1)
+```
+
+## Tibble object
+
+```{r}
+library(tsibble)
+hotel_ts <- lag_data1 |>
+  mutate(date = ymd(arrival_date)) %>%
+  dplyr::select(-arrival_date) %>%
+    as_tsibble(index = date)
+
+hotel_ts <- hotel_ts %>% relocate(date)
+hotel_ts
+
+hotel_ts$date <- as.Date(hotel_ts$date)
+```
+
+```{r}
+library(ggcorrplot)
+
+# Select only numeric columns for the correlation matrix
+numeric_data1 <- lag_data1 %>% select_if(is.numeric)
+
+# Generate the correlation matrix
+cor_matrix <- cor(numeric_data1, use = "complete.obs")
+
+
+# Round the correlation matrix to 2 decimal places
+cor_matrix_rounded <- round(cor_matrix, 2)
+
+# Plot the correlation matrix with corrplot
+corrplot(cor_matrix_rounded, 
+         method = "color", 
+         type = "lower", 
+         tl.col = "black", 
+         tl.srt = 45, # Rotate the text labels for better readability
+         tl.cex = 0.8, # Increase text label size
+         addCoef.col = "black", # Add correlation coefficient values
+         number.cex = 0.3, # Adjust the size of the coefficient text
+         col = colorRampPalette(c("blue", "white", "red"))(200), # Better color palette
+         mar = c(0, 0, 1, 0)) # Adjust margins
+```
+
+------------------------------------------------------------------------
+
+now we plot the number of cancellations over the period
+
+```{r}
+# Load necessary libraries
+library(ggplot2)
+library(tsibble)
+library(feasts)
+
+
+hotel_ts <- hotel_ts %>% relocate(is_canceled_rate, .after = date)
+
+
+hotel_ts <- as_tsibble(hotel_ts)
+
+# Plot the time series using autoplot
+autoplot(hotel_ts, is_canceled_rate) + labs(x = 'Date', y = 'Cancellation Rate') +
+  ggtitle('Time Series of Cancellation Rate')
+```
+
+```{r}
+ggAcf(hotel_ts[c("is_canceled_rate")]) + labs(title="Autocorrelation plot for Cancellation rates")
+```
+
+The autocorrelation coefficients are plotted to show the *autocorrelation function* or ACF. The plot is also known as a *correlogram*. The dashed blue lines indicate whether the correlations are significantly different from zero.
+
+```{r}
+Box.test(hotel_ts[['is_canceled_rate']], lag = 9, fitdf = 0, type = "Lj")
+```
+
+```{r}
+# Extract month and year from 'date' column
+hotel_ts$month <- format(hotel_ts$date, "%m")
+hotel_ts$year <- format(hotel_ts$date, "%Y")
+
+# Aggregate cancellations by month and year
+cancellation_summary <- aggregate(is_canceled_rate ~ month + year, data = hotel_ts, FUN = mean)
+
+# Create the line plot
+ggplot(cancellation_summary, aes(x = month, y = is_canceled_rate, group = year, color = year)) +
+  geom_line() +
+  labs(title = "Cancellations per Month by Year",
+       x = "Month",
+       y = "Cancellation Ratio") +
+    scale_x_discrete(labels = month.abb) +
+  theme_minimal()
+```
+
+```{r}
+# Convert index to a column and create additional date-related columns
+hotel_ts <- hotel_ts %>%
+  mutate(dayofyear = yday(date),
+         year = lubridate::year(date),
+         month = lubridate::month(date))
+
+# Plot rooms vs. day of year with different colors for each year
+plot_day_year <- ggplot(hotel_ts, aes(x = dayofyear, y = is_canceled_rate, color = factor(year))) +
+  geom_line() +
+  labs(title = "Cancellation vs. Day of Year", x = "Day of Year", y = "Cancellation Rates") +
+  theme_minimal() + guides(color = guide_legend(title = "Years"))
+  
+
+
+plot_day_year
+```
+
+```{r}
+
+# Aggregate cancellations by month and year
+guests_summary <- aggregate(total_guests ~ month + year, data = hotel_ts, FUN = sum)
+
+# Create the line plot
+ggplot(guests_summary, aes(x = month, y = total_guests, group = year, color = year)) +
+  geom_line() +
+  labs(title = "Guests per Month",
+       x = "Month",
+       y = "Number of Guests") +
+    scale_x_discrete(labels = month.abb) +
+  theme_minimal()
+
+```
+
+All three years show minimums around November, December and January. Two of the three years show peaks in October. 
+
+```{r}
+# Create a new column that combines year and month
+lag_data1$year_month <- format(lag_data1$arrival_date, "%Y-%m")
+
+# Aggregate the data by year_month
+monthly_summary <- lag_data1 %>%
+  group_by(year_month) %>%
+  summarise(cancellations = mean(is_canceled_rate, na.rm = TRUE))
+
+# Convert year_month back to Date type for proper plotting
+monthly_summary$year_month <- as.Date(paste0(monthly_summary$year_month, "-01"))
+# Create the line plot
+ggplot(monthly_summary, aes(x = year_month, y = cancellations)) +
+  geom_line(color = "blue") +
+  labs(title = "Cancellation Rate per Month",
+       x = "Month-Year",
+       y = "Cancellation Rates") +
+  scale_x_date(date_labels = "%b-%Y", date_breaks = "1 month") +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 90, hjust = 1))
+```
+
+\
+
+```{r}
+
+# Add time dummy variable
+hotel_ts <- hotel_ts %>% mutate(time = row_number())
+
+# Create lag feature
+lag <- hotel_ts %>%
+  mutate(lag_1 = lag(is_canceled_rate, 1))  # Lag with a lag of 1 timestep
+
+lag <- lag %>% relocate(lag_1, .after = is_canceled_rate)
+
+head(lag)
+```
+
+The **partial autocorrelation** tells you the correlation of a lag accounting for all of the previous lags -- the amount of "new" correlation the lag contributes, so to speak. Plotting the partial autocorrelation can help you choose which lag features to use.
+
+------------------------------------------------------------------------
+
+# Modelling
+
+dividing in train and test
+
+```{r}
+#set.seed(42)
+
+#train_percentage <- 0.7
+#train_size <- floor(train_percentage * nrow(lag))
+#train_data <- lag[1:train_size, ]
+#test_data <- lag[(train_size + 1):nrow(lag), ]
+```
+
+```{r}
+# Calculate the total time span in days
+start_date <- as.Date("2015-07-01")
+end_date <- as.Date("2017-08-31")
+total_days <- as.numeric(difftime(end_date, start_date, units = "days"))
+
+# Calculate the split point (70% of the total days)
+split_days <- total_days * 0.7
+split_date <- start_date + split_days
+
+
+# Split the data into training and testing sets based on the split date
+train_data <- lag %>% filter(date <= split_date)
+test_data <- lag %>% filter(date > split_date)
+```
+
+## STL Decomposition with ETS
+
+```{r}
+# Load necessary libraries
+library(fable) 
+library(fabletools) 
+library(feasts) 
+library(tsibble) 
+library(ggplot2)
+```
+
+```{r}
+# Fit the decomposition model
+decomp <- lag %>% model(STL(is_canceled_rate ~ season(window = "periodic")))
+
+# Extract the components
+components <- components(decomp)
+
+# Plot the decomposition
+components %>% autoplot()
+```
+
+**Summary**
+
+-   **Trend**: The cancellation rate has been increasing slightly over the observed period.
+
+-   **Seasonality**: There are noticeable seasonal patterns, both yearly and weekly. The weekly seasonality is particularly pronounced.
+
+    The third and fourth panels show the seasonal components decomposed into yearly (`season_year`) and weekly (`season_week`) patterns. The `season_year` component captures the recurring patterns within each year. There are noticeable variations within each year, but these patterns are relatively small compared to the overall range of the data. The `season_week` component captures the weekly seasonality. This component has a clear repetitive pattern, indicating strong weekly seasonal effects on the cancellation rate.
+
+-   **Remainder**: There is still some variability not captured by the model, indicating that there may be additional factors or patterns influencing the cancellation rate.
+
+This decomposition helps in understanding the underlying patterns in the `is_canceled_rate` time series, which can be valuable for further analysis, forecasting, and decision-making.
+
+```{r}
+library(forecast)
+library(tsibble)
+library(fable)
+library(ggplot2)
+
+# Ensure the 'date' column in the data is of Date class
+train_data$date <- as.Date(train_data$date)
+test_data$date <- as.Date(test_data$date)
+
+# Convert training data to a time series object
+train_ts <- ts(train_data$is_canceled_rate, frequency = 12, start = c(2015, 7))
+
+# Apply STL decomposition and forecast using stlf
+stl_forecast <- stlf(train_ts, method = "ets", h = nrow(test_data), s.window = 7)
+
+# Combine the forecast with test data for plotting
+test_forecast <- data.frame(
+  date = test_data$date,
+  forecast = as.numeric(stl_forecast$mean)
+)
+
+# Plot the original data and the forecast
+ggplot() +
+  geom_line(data = train_data, aes(x = date, y = is_canceled_rate, color = "Original")) +
+  geom_line(data = test_data, aes(x = date, y = is_canceled_rate, color = "Actual")) +
+  geom_line(data = test_forecast, aes(x = date, y = forecast, color = "Forecast")) +
+  scale_color_manual(values = c("Original" = "blue", "Actual" = "dark green", "Forecast" = "red")) +
+  labs(title = "Cancellation Rates Forecasting with STL",
+       y = "Cancellations",
+       color = "Series") +
+  theme_minimal() +
+  theme(plot.title = element_text(face = "bold", size = 20)) +
+  scale_x_date(limits = c(min(train_data$date), max(test_data$date)))
+```
+
+```{r warning=FALSE}
+autoplot(stl_forecast)
+checkresiduals(stl_forecast) + autolayer(test_data, is_canceled_rate, series = "Actual")
+
+```
+
+```{r}
+# Calculate accuracy metrics
+actual_vs_forecast <- ts(test_data$is_canceled_rate, start = c(2017, 1), frequency = 12)
+forecasted_values <- ts(stl_forecast$mean, start = c(2017, 1), frequency = 12)
+accuracy_metrics <- accuracy(forecasted_values, actual_vs_forecast)
+
+# Print accuracy metrics
+print(accuracy_metrics)
+
+# Calculate residuals
+residuals <- test_data$is_canceled_rate - test_forecast$forecast
+
+# Calculate sum of squares of residuals (SSR)
+SSR <- sum(residuals^2)
+
+# Calculate total sum of squares (SST)
+SST <- sum((test_data$is_canceled_rate - mean(test_data$is_canceled_rate))^2)
+
+# Calculate R-squared
+R_squared <- 1 - (SSR / SST)
+
+# Calculate adjusted R-squared
+n <- nrow(test_data)
+p <- length(stl_forecast$coef)  # Number of predictors
+adjusted_R_squared <- 1 - ((1 - R_squared) * (n - 1) / (n - p - 1))
+
+# Print adjusted R-squared
+print(paste("Adjusted R-squared:", round(adjusted_R_squared, 4)))
+
+```
+
+```{r}
+summary(stl_forecast)
+
+```
+
+\
+
+------------------------------------------------------------------------
+
+## ARIMA
+
+First we check if the dataset is stationary or not with a couple of tests.
+
+### Augmented Dickey-Fuller Test
+
+If a time series has no trend, constant variance over time, and a consistent autocorrelation structure across time, it is considered to be “stationary.” An augmented Dickey-Fuller test, which uses the following null and alternative hypotheses to determine whether a time series is stationary, is one technique to do so.
+
+-   **H~0~**: The time series is ***non***-stationary. To put it another way, it has some time-dependent structure and does not exhibit constant variance over time.
+
+-   **H~A~**: The time series is stationary.
+
+We can reject the null hypothesis and infer that the time series is stationary if the p-value from the test is less than some significance level (e.g. =0.05).
+
+```{r}
+library(tseries)
+adf.test(lag$is_canceled_rate)
+```
+
+This indicates that the time series is stationary. To put it another way, it doesn't show some time-dependent structure and does not exhibit constant variance over time.
+
+### Kwiatkowski-Phillips-Schmidt-Shin (KPSS) Test
+
+A KPSS test can be used to determine if a time series is trend stationary.
+
+This test uses the following null and alternative hypothesis:
+
+-   **H~0~**: The time series is trend stationary.
+
+-   **H~A~**: The time series is ***not*** trend stationary.
+
+If the p-value of the test is less than some significance level (e.g. α = .05) then we reject the null hypothesis and conclude that the time series is not trend stationary.
+
+```{r}
+#perform KPSS test
+kpss.test(lag$is_canceled_rate, null="Trend")
+
+```
+
+The p-value is **0.01**. Since this value is less than .05, we reject the null hypothesis of the KPSS test. This means we can assume that the time series is not trend stationary.
+
+Time series is stationary according to ADF test, but not according to KPSS test. Therefore, we need differencing to make the time series stationary.
+
+Many statistical models require the time series to be stationary to make effective and precise predictions. This is the case of ARIMA models.
+
+A very common way to make a time series stationary is differencing: from each value in our time series, we subtract the previous value.
+
+```{r}
+# Compute 1st and 2nd order difference
+y_diff = diff(lag$is_canceled_rate, differences = 1)
+#perform KPSS test
+kpss.test(y_diff, null="Trend")
+```
+
+Now also under the KPSS test the time series is stationary.
+
+We have found *d = 1*.
+
+The default procedure uses some approximations to speed up the search. These approximations can be avoided with the argument `approximation=FALSE`. It is possible that the minimum AICc model will not be found due to these approximations, or because of the use of a stepwise procedure. A much larger set of models will be searched if the argument `stepwise=FALSE` is used.
+
+**Non serve Box Cox perchè non ci sono grandi variazioni di varianza.**
+
+**ARIMA**(**p, d, q**) **model:**
+
+AR: p = order of the autoregressive part
+
+I: d = degree of first differencing involved
+
+MA: q = order of the moving average part.
+
+In this case we have ARIMA(4,1,1).
+
+The documentation of the “auto.arima” function says that the function *“returns best ARIMA model according to either AIC, AICc or BIC value”*.
+
+The top plot shows the (***studentized*** ) residuals of the model. We must be wary of any trend pattern, repeating cycle, or a change in amplitude, as these may indicate that the model is inadequate. In our case, the residuals are spread around zero with no specific pattern, indicating adequate fit.
+
+The normality of residuals is also of interest since many inferences assumes normality. To see this, we may see the histogram shown above. If the shape roughly follows the bell curve, the residual is likely to be normally distributed. ([https://medium.com/\@mouse3mic3/a-practical-guide-to-arima-with-auto-arima-function-in-r-252aa84232af](https://medium.com/@mouse3mic3/a-practical-guide-to-arima-with-auto-arima-function-in-r-252aa84232af){.uri})
+
+<https://towardsdatascience.com/time-series-analysis-with-auto-arima-in-r-2b220b20e8ab>
+
+We observe the continuation of negative trend for the next 10 period. The dark blue are shows the 80% confidence interval, whereas the light blue shows the 95% confidence interval.
+
+To obtain the predicted values, we may simply run *my_forecast\$mean*.
+
+```{r}
+# Step 2: Fit the ARIMA model on the training data
+arima_canc <- auto.arima(train_data$is_canceled_rate, stepwise = FALSE, approximation = FALSE)
+print(arima_canc)
+train_data <- as_tsibble(train_data)
+test_data <- as_tsibble(test_data)
+# Step 3: Forecast using the fitted model for the test data period
+arima311 <- train_data %>% model(ARIMA(is_canceled_rate ~ pdq(3,1,1)))
+h <- nrow(test_data)
+arima_forecast <- forecast(arima311, level = c(95), h = h)
+
+# Extract forecasted values and actual values
+forecast_values <- as.numeric(arima_forecast$.mean)
+actual_values <- test_data$is_canceled_rate
+
+```
+
+```{r}
+# Combine the forecast with test data for plotting
+test_forecast <- data.frame(
+  date = test_data$date,
+  forecast = as.numeric(stl_forecast$mean),
+  lower = as.numeric(stl_forecast$lower[,2]),
+  upper = as.numeric(stl_forecast$upper[,2])
+)
+
+# Plot the original data, actual values, and forecasted values with prediction intervals
+ggplot() +
+  geom_line(data = train_data, aes(x = date, y = is_canceled_rate, color = "Original")) +
+  geom_line(data = test_data, aes(x = date, y = is_canceled_rate, color = "Actual")) +
+  geom_line(data = test_forecast, aes(x = date, y = forecast, color = "Forecast")) +
+  geom_ribbon(data = test_forecast, aes(x = date, ymin = lower, ymax = upper), alpha = 0.2, fill = "blue") +
+  scale_color_manual(values = c("Original" = "black", "Actual" = "black", "Forecast" = "blue")) +
+  labs(title = "Cancellation Rates Forecasting with STL",
+       y = "Cancellations",
+       color = "Series") +
+  theme_minimal() +
+  theme(plot.title = element_text(face = "bold", size = 20)) +
+  scale_x_date(limits = c(min(train_data$date), max(test_data$date)))
+```
+
+```{r}
+
+# Calculate accuracy metrics
+accuracy_metrics <- accuracy(forecast_values, actual_values)
+
+# Print accuracy metrics
+print(accuracy_metrics)
+
+# Calculate residuals
+residuals <- actual_values - forecast_values
+
+# Calculate sum of squares of residuals (SSR)
+SSR <- sum(residuals^2)
+
+# Calculate total sum of squares (SST)
+SST <- sum((actual_values - mean(actual_values))^2)
+
+# Calculate R-squared
+R_squared <- 1 - (SSR / SST)
+
+# Calculate adjusted R-squared
+n <- length(actual_values)
+p <- length(arima_canc$coef)  # Number of predictors (coefficients)
+adjusted_R_squared <- 1 - ((1 - R_squared) * (n - 1) / (n - p - 1))
+
+# Print adjusted R-squared
+print(paste("Adjusted R-squared:", round(adjusted_R_squared, 4)))
+
+```
+
+## Regression for TS
+
+```{r warning=FALSE message=FALSE}
+library(AER)
+library(dynlm)
+library(forecast)
+library(readxl)
+library(stargazer)
+library(scales)
+library(quantmod)
+library(urca)
+```
+
+```{r}
+# Ensure there are no NA values in the training and test data
+train_data <- train_data %>% drop_na()
+test_data <- test_data %>% drop_na()
+```
+
+```{r message=FALSE}
+library(MASS)
+library(dplyr)
+
+# Assuming 'hotel_ts' is your data frame and you have a column 'is_canceled_rate' as the dependent variable
+
+# Fit the initial model with all variables
+initial_model <- lm(is_canceled_rate ~ ., data = train_data)
+
+# Perform stepwise regression using AIC for variable selection
+stepwise_model <- stepAIC(initial_model, direction = "both", trace = FALSE)
+
+# Print the summary of the final model
+#summary(stepwise_model)
+
+```
+
+```{r}
+# Extract the coefficients of the final model
+final_model_coefficients <- coefficients(stepwise_model)
+
+# Print the final model coefficients
+print(final_model_coefficients)
+
+```
+
+now i will use all the variables that it selected to fit the model with tslm
+
+```{r}
+library(fpp3)
+library(fable)
+library(ggplot2)
+library(dplyr)
+
+train_data<-as_tsibble(train_data, index =date)
+
+# Step 2: Fit the initial linear regression model on the training data
+lin_reg <- train_data %>% model(lm = TSLM(formula= is_canceled_rate ~ date+lag_1+required_car_parking_spaces+total_of_special_requests+total_stays+lead_time+total_guests+bookings_per_day+hotel_rate+same_room_type_rate+ market_segment_Online.TA_rate+deposit_type_Non.Refund_rate+distribution_channel_Corporate_rate+customer_type_Group_rate+market_segment_Offline.TA.TO_rate+market_segment_Aviation_rate))
+report(lin_reg)
+```
+
+```{r}
+# Step 2: Fit the initial linear regression model on the training data
+lin_reg2 <- train_data %>% model(lm = TSLM(formula= is_canceled_rate ~ lag_1+ required_car_parking_spaces+total_of_special_requests+total_stays+lead_time+total_guests+bookings_per_day+hotel_rate+same_room_type_rate+ market_segment_Online.TA_rate+deposit_type_Non.Refund_rate+distribution_channel_Corporate_rate+customer_type_Group_rate+market_segment_Offline.TA.TO_rate+market_segment_Aviation_rate))
+```
+
+```{r}
+gg_tsresiduals(lin_reg)
+
+```
+
+```{r}
+# Forecast with test data
+test_data <- as_tsibble(test_data)
+forecast_reg <- forecast(lin_reg, new_data = test_data)
+forecast_reg2 <- forecast(lin_reg2, new_data = test_data)
+# Plot the forecast and actual values
+autoplot(forecast_reg, train_data) +
+  autolayer(test_data, is_canceled_rate, series = "Actual") +
+  labs(title = "Forecast vs Actual Cancellation Rates with TSLM", y = "Cancellation Rate") +
+  guides(colour = guide_legend(title = "Series"))
+
+# Plot the forecast and actual values
+autoplot(forecast_reg2, train_data) +
+  autolayer(test_data, is_canceled_rate, series = "Actual") +
+  labs(title = "Forecast vs Actual Cancellation Rates with TSLM2", y = "Cancellation Rate") +
+  guides(colour = guide_legend(title = "Series"))
+```
+
+```{r}
+# Calculate RMSE
+accuracy(forecast_reg, test_data)
+accuracy(forecast_reg2, test_data)
+```
+
+## Random Forest
+
+```{r}
+library(randomForest)
+library(dplyr)
+library(ggplot2)
+library(fpp3)
+
+# Train the Random Forest model
+set.seed(123)  # Set seed for reproducibility
+rf_model <- randomForest(is_canceled_rate ~ ., 
+                         data = train_data, 
+                         ntree = 500, 
+                         importance = TRUE)
+
+```
+
+```{r}
+# Make predictions on the test data
+test_data <- test_data %>%
+  mutate(predicted_rate = predict(rf_model, newdata = test_data))
+
+# Calculate residuals
+residuals <- train_data$is_canceled_rate - predict(rf_model, newdata = train_data)
+
+# Calculate standard deviation of residuals
+residual_sd <- sd(residuals)
+
+# Compute upper and lower bounds
+test_data <- test_data %>%
+  mutate(
+    lower_bound = predicted_rate - 1.96 * residual_sd,
+    upper_bound = predicted_rate + 1.96 * residual_sd
+  )
+# Calculate sum of squares of residuals (SSR)
+SSR <- sum(residuals^2)
+
+# Calculate total sum of squares (SST)
+SST <- sum((results$is_canceled_rate - mean(results$is_canceled_rate))^2)
+
+# Calculate R-squared
+R_squared <- 1 - (SSR / SST)
+
+# Calculate adjusted R-squared
+n <- nrow(results)
+p <- length(rf_model$importance)  # Number of predictors
+adjusted_R_squared <- 1 - ((1 - R_squared) * (n - 1) / (n - p - 1))
+
+# Print adjusted R-squared
+print(paste("Adjusted R-squared:", round(adjusted_R_squared, 4)))
+
+
+# Calculate accuracy metrics
+accuracy_metrics <- accuracy(results$predicted_rate, results$is_canceled_rate)
+
+# Print accuracy metrics
+print(accuracy_metrics)
+```
+
+```{r}
+# Combine actual and predicted values into a tsibble
+results <- test_data %>%
+  dplyr::select(date, is_canceled_rate, predicted_rate, lower_bound, upper_bound) %>%
+  as_tsibble(index = date)
+
+
+# Plot the original time series, forecast, and prediction intervals
+ggplot() +
+  geom_line(data = final_data, aes(x = date, y = is_canceled_rate, color = "Original")) +
+  geom_line(data = test_data, aes(x = date, y = predicted_rate, color = "Forecast")) +
+  geom_ribbon(data = test_data, aes(x = date, ymin = lower_bound, ymax = upper_bound), alpha = 0.2, fill = "blue") +
+  scale_color_manual(values = c("Original" = "black", "Forecast" = "blue")) +
+  labs(title = "Cancellation Rates Forecasting with Random Forest", y = "Cancellations", color = "Series") +
+  theme_minimal() +
+  theme(plot.title = element_text(face = "bold", size = 20))
+
+```
+
+```{r}
+checkresiduals(rf_model)
+```
